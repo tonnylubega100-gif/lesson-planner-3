@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body{margin:0;font-family:sans-serif;background:#fff;color:#173404}
+header{background:#EAF3DE;padding:24px 16px;text-align:center}
+header h1{margin:0;font-size:24px}
+main{padding:16px}
+label{display:block;margin:12px 0 4px;font-size:14px}
+input,select,textarea{width:100%;box-sizing:border-box;padding:10px;font-size:16px;border:1px solid #B4B2A9;border-radius:10px;background:#fff}
+input[type=checkbox]{width:auto;margin-right:6px}
+.tick{display:inline-block;margin:6px 14px 6px 0}
+button{width:100%;padding:15px;margin-top:12px;font-size:16px;border-radius:16px;border:1px solid #3B6D11;background:#fff;color:#173404}
+button.main{background:#3B6D11;color:#fff}
+.card{border:1px solid #ddd;border-radius:14px;padding:12px;margin-top:12px}
+table{width:100%;border-collapse:collapse;margin-bottom:12px;font-size:13px}
+td,th{border:1px solid #000;padding:6px;text-align:left;vertical-align:top;white-space:pre-wrap;color:#000}
+.sheet{color:#000}
+@media print{header,button{display:none}main{padding:0}}
+</style>
+</head>
+<body>
+<header><h1>Lesson Planner</h1><div id="hello">Welcome, Teacher</div></header>
+<main id="app"></main>
+<script>
+var app = document.getElementById('app');
+var profile = load('profile', null);
+var plans = load('plans', []);
+var draft = null, screen = '';
+var LEVELS = ['S.1','S.2','S.3','S.4','S.5','S.6'];
+
+function load(k, d) { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } }
+function store(k, v) { localStorage.setItem(k, JSON.stringify(v)); }
+function esc(s) { return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function val(id) { return document.getElementById(id).value.trim(); }
+function show(name, html) {
+  screen = name;
+  app.innerHTML = html;
+  document.getElementById('hello').textContent =
+    'Welcome, ' + (profile ? profile.name : 'Teacher');
+  window.scrollTo(0, 0);
+}
+function field(id, label, value, type) {
+  return '<label>' + label + '</label><input id="' + id + '" type="' + (type || 'text') + '" value="' + esc(value) + '">';
+}
+function area(id, label, value) {
+  return '<label>' + label + '</label><textarea id="' + id + '" rows="3">' + esc(value) + '</textarea>';
+}
+function btn(text, action, main) {
+  return '<button ' + (main ? 'class="main" ' : '') + 'onclick="' + action + '">' + text + '</button>';
+}
+
+function welcome() {
+  show('welcome', '<p>Prepare, save and print your lesson plans, even without internet.</p><p>First, tell us about yourself.</p>' + btn('Get started', 'startSetup()', true));
+}
+function startSetup() {
+  draft = profile ? JSON.parse(JSON.stringify(profile)) : {name:'', school:'', style:'dir', own:'', classes:[]};
+  about();
+}
+function about() {
+  var styles = {dir:'North, South, East, West', abc:'A, B, C, D, E, F', own:'My own names', none:'No streams'};
+  var options = Object.keys(styles).map(function (k) {
+    return '<option value="' + k + '"' + (draft.style === k ? ' selected' : '') + '>' + styles[k] + '</option>';
+  }).join('');
+  show('about', '<h2>About you</h2>' + field('name', 'Full name', draft.name) + field('school', 'School', draft.school) +
+    '<label>How does your school name streams?</label><select id="style">' + options + '</select>' +
+    field('own', 'Own stream names, separated by commas (if chosen)', draft.own) + btn('Next', 'saveAbout()', true));
+}
+function saveAbout() {
+  draft.name = val('name'); draft.school = val('school');
+  draft.style = val('style'); draft.own = val('own');
+  if (!draft.name || !draft.school) { alert('Enter your name and school.'); return; }
+  if (draft.style === 'own' && !draft.own) { alert('Type your stream names.'); return; }
+  classes();
+}
+function streamNames() {
+  if (draft.style === 'dir') return ['North','South','East','West'];
+  if (draft.style === 'abc') return ['A','B','C','D','E','F'];
+  if (draft.style === 'own') return draft.own.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+  return [''];
+}
+function classes() {
+  var html = '<h2>Classes you teach</h2>';
+  LEVELS.forEach(function (level) {
+    html += '<div class="card"><b>' + level + '</b><br>';
+    streamNames().forEach(function (s) {
+      var key = (level + ' ' + s).trim();
+      var on = draft.classes.some(function (c) { return c.key === key; });
+      html += '<label class="tick"><input type="checkbox" value="' + esc(key) + '"' + (on ? ' checked' : '') + '>' + esc(s || 'I teach this class') + '</label>';
+    });
+    html += '</div>';
+  });
+  show('classes', html + btn('Next', 'saveClasses()', true));
+}
+function saveClasses() {
+  var keys = Array.prototype.map.call(app.querySelectorAll('input:checked'), function (i) { return i.value; });
+  if (!keys.length) { alert('Tick at least one class.'); return; }
+  draft.classes = keys.map(function (key) {
+    return draft.classes.filter(function (c) { return c.key === key; })[0] || {key:key, subjects:'', boys:'', girls:'', sen:''};
+  });
+  details();
+}
+function details() {
+  var html = '<h2>Subjects and learners</h2>';
+  draft.classes.forEach(function (c, i) {
+    html += '<div class="card"><b>' + esc(c.key) + '</b>' +
+      field('sub' + i, 'Subjects, separated by commas', c.subjects) +
+      field('boys' + i, 'Boys', c.boys, 'number') +
+      field('girls' + i, 'Girls', c.girls, 'number') +
+      field('sen' + i, 'SEN', c.sen, 'number') + '</div>';
+  });
+  show('details', html + btn('Save profile', 'saveDetails()', true));
+}
+function saveDetails() {
+  draft.classes.forEach(function (c, i) {
+    c.subjects = val('sub' + i); c.boys = val('boys' + i);
+    c.girls = val('girls' + i); c.sen = val('sen' + i);
+  });
+  if (draft.classes.some(function (c) { return !c.subjects.replace(/,/g,'').trim(); })) { alert('Enter subjects for every class.'); return; }
+  profile = draft;
+  store('profile', profile);
+  home();
+}
+
+function home() {
+  show('home', '<p>' + esc(profile.school) + '</p>' +
+    btn('New lesson plan', 'newPlan()', true) +
+    btn('Saved plans (' + plans.length + ')', 'saved()') +
+    btn('Syllabus (next stage)', 'later()') +
+    btn('My notes (next stage)', 'later()') +
+    btn('Edit my profile', 'startSetup()'));
+}
+function later() { alert('Coming in the next stage.'); }
+
+function choices() {
+  var list = [];
+  profile.classes.forEach(function (c) {
+    c.subjects.split(',').forEach(function (s) {
+      if (s.trim()) list.push({c:c, subject:s.trim()});
+    });
+  });
+  return list;
+}
+
+var A = [['year','Year'],['term','Term'],['date','Date'],['boys','Boys'],['girls','Girls'],['sen','SEN'],['period','Period'],['duration','Duration'],['theme','Theme'],['topic','Topic']];
+var LONG = [['competency','Competency'],['outcome','Learning outcome'],['focus','Lesson focus'],['prior','Prerequisite knowledge'],['rationale','Rationale'],['diff','Differentiation'],['words','Key words'],['resources','Resources'],['refs','References']];
+var STEPS = [['intro','Introduction',10],['dev','Lesson development',50],['reflect','Reflection',12],['end','Lesson conclusion',8]];
+var LAST = [['learner',"Learner's evaluation"],['self','Teacher self-evaluation'],['sheet','Lesson worksheet']];
+var editing = -1;
+
+function newPlan() {
+  editing = -1;
+  var c = choices()[0];
+  var p = {pick:0, year:String(new Date().getFullYear()), boys:c.c.boys, girls:c.c.girls, sen:c.c.sen, duration:'80 minutes'};
+  STEPS.forEach(function (s) { p[s[0] + 'Min'] = s[2]; });
+  planForm(p);
+}
+function planForm(p) {
+  var options = choices().map(function (x, i) {
+    var label = x.c.key + ' - ' + x.subject;
+    var chosen = p.label ? p.label === label : p.pick === i;
+    return '<option value="' + i + '"' + (chosen ? ' selected' : '') + '>' + esc(label) + '</option>';
+  }).join('');
+  var html = '<h2>Lesson plan</h2><label>Class and subject</label><select id="pick" onchange="fillNumbers()">' + options + '</select>';
+  A.forEach(function (f) { html += field(f[0], f[1], p[f[0]], f[0] === 'date' ? 'date' : 'text'); });
+  LONG.forEach(function (f) { html += area(f[0], f[1], p[f[0]]); });
+  STEPS.forEach(function (s) {
+    html += '<div class="card"><b>' + s[1] + '</b>' +
+      field(s[0] + 'Min', 'Minutes', p[s[0] + 'Min'], 'number') +
+      area(s[0] + 'Act', 'Lesson activities', p[s[0] + 'Act']) +
+      area(s[0] + 'Ass', 'Assessment', p[s[0] + 'Ass']) + '</div>';
+  });
+  LAST.forEach(function (f) { html += area(f[0], f[1], p[f[0]]); });
+  show('form', html + btn('Save plan', 'savePlan()', true));
+}
+function fillNumbers() {
+  var c = choices()[val('pick')].c;
+  ['boys','girls','sen'].forEach(function (k) { document.getElementById(k).value = c[k]; });
+}
+function savePlan() {
+  var x = choices()[val('pick')];
+  var p = {label:x.c.key + ' - ' + x.subject, cls:x.c.key, subject:x.subject, teacher:profile.name, school:profile.school};
+  A.concat(LONG, LAST).forEach(function (f) { p[f[0]] = val(f[0]); });
+  STEPS.forEach(function (s) {
+    ['Min','Act','Ass'].forEach(function (e) { p[s[0] + e] = val(s[0] + e); });
+  });
+  if (editing < 0) { plans.unshift(p); editing = 0; } else plans[editing] = p;
+  store('plans', plans);
+  viewPlan(editing);
+}
+function saved() {
+  var html = '<h2>Saved plans</h2>';
+  plans.forEach(function (p, i) {
+    html += btn(esc(p.label + ': ' + (p.topic || 'No topic') + ' ' + p.date), 'viewPlan(' + i + ')');
+  });
+  show('saved', html + (plans.length ? '' : '<p>No plans yet.</p>'));
+}
+function row(a, b) { return '<tr><th>' + a + '</th><td>' + esc(b) + '</td></tr>'; }
+function viewPlan(i) {
+  editing = i;
+  var p = plans[i];
+  var html = '<div class="sheet"><h2>LESSON PLAN</h2><p>' + esc(p.school) + '</p><h3>Part A</h3><table>' +
+    row('Teacher', p.teacher) + row('Class', p.cls) + row('Subject', p.subject);
+  A.concat(LONG).forEach(function (f) { html += row(f[1], p[f[0]]); });
+  html += '</table><h3>PART B: LESSON PRESENTATION</h3><table><tr><th>Step and duration</th><th>Lesson activities</th><th>Assessment</th></tr>';
+  STEPS.forEach(function (s) {
+    html += '<tr><th>' + s[1] + ' (' + esc(p[s[0] + 'Min']) + ' minutes)</th><td>' + esc(p[s[0] + 'Act']) + '</td><td>' + esc(p[s[0] + 'Ass']) + '</td></tr>';
+  });
+  html += '</table><h3>Lesson Evaluation</h3><table><tr><th>' + LAST[0][1] + '</th><th>' + LAST[1][1] + '</th></tr><tr><td height="60">' + esc(p.learner) + '</td><td>' + esc(p.self) + '</td></tr></table>' +
+    '<h3>Lesson Worksheet</h3><p style="white-space:pre-wrap">' + (esc(p.sheet) || new Array(6).join('..........................................................<br><br>')) + '</p></div>';
+  show('view', html + btn('Save as PDF or print', 'Android.print(\'Lesson plan\')', true) +
+    btn('Edit', 'editPlan()') + btn('Delete', 'removePlan()') + btn('Home', 'home()'));
+}
+function editPlan() { planForm(plans[editing]); }
+function removePlan() {
+  if (!confirm('Delete this plan?')) return;
+  plans.splice(editing, 1);
+  store('plans', plans);
+  saved();
+}
+
+function goBack() {
+  if (screen === 'classes') { about(); return true; }
+  if (screen === 'details') { classes(); return true; }
+  if (screen === 'about') { if (profile) home(); else welcome(); return true; }
+  if (screen === 'home' || screen === 'welcome') return false;
+  if (screen === 'form' && !confirm('Leave without saving?')) return true;
+  home();
+  return true;
+}
+
+if (profile) home(); else welcome();
+</script>
+<script src="syl-bio1.js"></script>
+<script src="syl-bio2.js"></script>
+<script src="syl-bio3.js"></script>
+<script src="syl-bio4.js"></script>
+<script src="syl-chem1.js"></script>
+<script src="syl-chem2.js"></script>
+<script src="syl-chem3.js"></script>
+<script src="syl-chem4.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
